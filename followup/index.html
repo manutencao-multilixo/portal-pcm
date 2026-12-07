@@ -263,12 +263,58 @@ const PRIO={p1:{label:'Urgente',cls:'bp1'},p2:{label:'Alta',cls:'bp2'},p3:{label
 const ESF={1:{label:'Leve',cls:'be1'},2:{label:'Médio',cls:'be2'},3:{label:'Pesado',cls:'be3'}};
 const STA={ab:{label:'Em aberto',cls:'bab'},an:{label:'Em andamento',cls:'ban'},em:{label:'Ag. Júlio',cls:'bem'},fe:{label:'Concluído',cls:'bfe'}};
 
+const SCRIPT_URL='https://script.google.com/macros/s/AKfycbxgJ_jV8Zoguiw4xy9HgATD2nETMq4PWU9-SPLdIX3q23R4SDViDFQsECKAcLDvCHLEDA/exec';
 let data=[];
-try{const s=localStorage.getItem('pcm_followup');if(s)data=JSON.parse(s);}catch(e){}
-let nid=data.length?Math.max(...data.map(x=>x.id))+1:1;
+let nid=1;
 let expanded=null,editId=null,curP='p2',curE='2',activeFilter='all',activeTab='atividades';
+let saving=false;
 
-function save(){try{localStorage.setItem('pcm_followup',JSON.stringify(data));}catch(e){}}
+function showStatus(msg,color){
+  let el=document.getElementById('sync-status');
+  if(!el){el=document.createElement('div');el.id='sync-status';el.style.cssText='position:fixed;bottom:16px;right:16px;padding:8px 16px;border-radius:20px;font-size:12px;font-weight:600;color:#fff;z-index:9999;transition:opacity .4s;box-shadow:0 2px 10px rgba(0,0,0,.2)';document.body.appendChild(el);}
+  el.textContent=msg;el.style.background=color||'#663399';el.style.opacity='1';
+  clearTimeout(el._t);el._t=setTimeout(()=>{el.style.opacity='0';},2500);
+}
+
+async function save(){
+  if(saving)return;saving=true;
+  showStatus('⏳ Salvando…','#8a6a00');
+  try{
+    const r=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'save',data})});
+    const j=await r.json();
+    if(j.status==='ok')showStatus('✅ Salvo','#15803d');
+    else showStatus('⚠️ Erro ao salvar','#c0392b');
+  }catch(e){showStatus('⚠️ Sem conexão','#c0392b');}
+  saving=false;
+}
+
+async function loadFromSheets(){
+  showStatus('⏳ Carregando…','#1a5fa5');
+  try{
+    const r=await fetch(SCRIPT_URL+'?t='+Date.now());
+    const j=await r.json();
+    if(Array.isArray(j)&&j.length>0){
+      data=j.map(row=>({
+        id:Number(row.id)||0,
+        title:String(row.title||''),
+        prio:String(row.prio||'p2'),
+        esf:Number(row.esf)||2,
+        inicio:String(row.inicio||''),
+        entrega:String(row.entrega||''),
+        st:String(row.st||'ab'),
+        obs:String(row.obs||''),
+        done:row.done==='TRUE'||row.done===true
+      }));
+      nid=data.length?Math.max(...data.map(x=>x.id))+1:1;
+      showStatus('✅ Dados sincronizados','#15803d');
+    } else {
+      /* planilha vazia — inicializa */
+      await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'init'})});
+      showStatus('✅ Pronto','#15803d');
+    }
+  }catch(e){showStatus('⚠️ Offline — sem dados','#c0392b');}
+  render();renderResumo();
+}
 function fmt(d){if(!d)return'';const[y,m,dd]=d.split('-');return`${dd}/${m}`;}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 
@@ -514,7 +560,7 @@ function renderResumo(){
 
 /* INIT */
 setFilter('all');
-render();
+loadFromSheets();
 </script>
 </body>
 </html>
