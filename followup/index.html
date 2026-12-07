@@ -276,20 +276,36 @@ function showStatus(msg,color){
   clearTimeout(el._t);el._t=setTimeout(()=>{el.style.opacity='0';},2500);
 }
 
+function saveLocal(){
+  try{localStorage.setItem('pcm_data',JSON.stringify(data));localStorage.setItem('pcm_nid',String(nid));}catch(e){}
+}
+
+function loadLocal(){
+  try{
+    const saved=localStorage.getItem('pcm_data');
+    if(saved){data=JSON.parse(saved);nid=Number(localStorage.getItem('pcm_nid'))||data.length+1;return true;}
+  }catch(e){}
+  return false;
+}
+
 async function save(){
   if(saving)return;saving=true;
+  saveLocal();
   showStatus('⏳ Salvando…','#8a6a00');
   try{
     const r=await fetch(SCRIPT_URL,{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'save',data})});
     const j=await r.json();
     if(j.status==='ok')showStatus('✅ Salvo','#15803d');
     else showStatus('⚠️ Erro ao salvar','#c0392b');
-  }catch(e){showStatus('⚠️ Sem conexão','#c0392b');}
+  }catch(e){showStatus('⚠️ Salvo localmente (sem conexão)','#8a6a00');}
   saving=false;
 }
 
 async function loadFromSheets(){
   showStatus('⏳ Carregando…','#1a5fa5');
+  /* Carrega local primeiro para não mostrar vazio */
+  loadLocal();
+  render();renderResumo();
   try{
     const r=await fetch(SCRIPT_URL+'?t='+Date.now(),{mode:'cors'});
     const j=await r.json();
@@ -306,13 +322,21 @@ async function loadFromSheets(){
         done:row.done==='TRUE'||row.done===true
       }));
       nid=data.length?Math.max(...data.map(x=>x.id))+1:1;
+      saveLocal();
       showStatus('✅ Dados sincronizados','#15803d');
+    } else if(data.length>0){
+      /* Sheets vazio mas tem cache local — faz upload automático */
+      showStatus('⬆️ Restaurando backup local…','#8a6a00');
+      await fetch(SCRIPT_URL,{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'save',data})});
+      showStatus('✅ Backup restaurado no Sheets','#15803d');
     } else {
-      /* planilha vazia — inicializa */
-      await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'init'})});
+      await fetch(SCRIPT_URL,{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'init'})});
       showStatus('✅ Pronto','#15803d');
     }
-  }catch(e){showStatus('⚠️ Offline — sem dados','#c0392b');}
+  }catch(e){
+    if(data.length>0)showStatus('⚠️ Offline — exibindo cache local','#8a6a00');
+    else showStatus('⚠️ Offline — sem dados','#c0392b');
+  }
   render();renderResumo();
 }
 function fmt(d){if(!d)return'';const[y,m,dd]=d.split('-');return`${dd}/${m}`;}
